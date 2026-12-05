@@ -1,5 +1,7 @@
 """Seed Inkbank's workbench pens in two strong optical groups."""
 
+from domain.sampling_ledgers import register_speckle
+
 PENS = (
     ("vintage", "water_dye", .35, 31, 2.1, 9.2),
     ("vintage", "water_dye", .32, 34, 2.2, 9.4),
@@ -35,6 +37,7 @@ def seed(conn):
                 VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(code) DO NOTHING
                 """, (f"SPOT-{idx:02}", code, f"INKLOG-{idx:02}.csv", density, angle, spread, edge),
             )
+            register_speckle(conn, f"SPOT-{idx:02}")
             if idx != 5:
                 cursor.execute(
                     """

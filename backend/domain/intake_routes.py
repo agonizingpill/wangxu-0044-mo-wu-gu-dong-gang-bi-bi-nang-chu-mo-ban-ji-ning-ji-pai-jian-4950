@@ -34,6 +34,6 @@ def seal(code: str, body: SealInput, actor=Depends(allow("operator", "admin"))):
 
 
 @router.post("/blot-cluster-jobs", status_code=202)
-def cluster(body: ClusterInput, _actor=Depends(allow("operator", "admin"))):
+def cluster(body: ClusterInput, actor=Depends(allow("operator", "admin"))):
     with transaction() as conn:
-        return bench_jobs.submit(conn, body.cluster_count)
+        return bench_jobs.submit(conn, body.cluster_count, actor["username"])

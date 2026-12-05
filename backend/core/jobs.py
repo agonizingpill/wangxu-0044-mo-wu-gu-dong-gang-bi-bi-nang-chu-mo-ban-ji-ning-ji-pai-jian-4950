@@ -11,7 +11,7 @@ JOB_FIELDS = "id, kind, status, result, error, created_at, completed_at"
 
 def enqueue(conn, kind: str, payload: dict) -> dict:
     return conn.execute(
-        "INSERT INTO jobs (kind,payload) VALUES (%s,%s) RETURNING id, kind, status",
+        "INSERT INTO jobs (kind,payload) VALUES (%s,%s) RETURNING id, kind, status, payload",
         (kind, Jsonb(payload)),
     ).fetchone()
 

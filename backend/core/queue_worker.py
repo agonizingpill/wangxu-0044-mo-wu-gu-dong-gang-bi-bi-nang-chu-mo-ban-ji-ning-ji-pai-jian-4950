@@ -3,8 +3,6 @@ import signal
 import threading
 import time
 
-from psycopg.types.json import Jsonb
-
 from core.db import transaction
 from core.errors import DomainError
 from core.readiness import heartbeat
@@ -25,31 +23,31 @@ def publish_heartbeat():
 
 def perform_one() -> bool:
     with transaction() as conn:
-        job = conn.execute(
-            "SELECT id, kind, payload FROM jobs WHERE status='queued' "
-            "ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED"
-        ).fetchone()
+        # 原子认领：running 状态在独立事务提交后保留，崩溃重启时不会被重复领取。
+        with conn.transaction():
+            job = conn.execute(
+                """
+                UPDATE jobs SET status='running'
+                WHERE id=(SELECT id FROM jobs WHERE status='queued' ORDER BY id LIMIT 1
+                          FOR UPDATE SKIP LOCKED)
+                RETURNING id, kind, payload
+                """
+            ).fetchone()
         if job is None:
             return False
-
         try:
-            with conn.transaction():
-                result = Jsonb(run(conn, job["kind"], job["payload"]))
-                conn.execute(
-                    "UPDATE jobs SET status='succeeded', result=%s, completed_at=now() WHERE id=%s",
-                    (result, job["id"]),
-                )
-        except DomainError as exc:
-            conn.execute(
-                "UPDATE jobs SET status='failed', error=%s, completed_at=now() WHERE id=%s",
-                (exc.detail, job["id"]),
-            )
+            run(conn, job)
+        except DomainError:
+            # 转册、拟合失败等业务失败已在各自事务里落库（含失败恢复），这里仅跳过本轮。
+            log.info("Job %s finished as a recorded business failure", job["id"])
         except Exception:
             log.exception("Job %s failed", job["id"])
-            conn.execute(
-                "UPDATE jobs SET status='failed', error='Internal calculation error', completed_at=now() WHERE id=%s",
-                (job["id"],),
-            )
+            with conn.transaction():
+                conn.execute(
+                    "UPDATE jobs SET status='failed', error='Internal calculation error', "
+                    "completed_at=now() WHERE id=%s AND status='running'",
+                    (job["id"],),
+                )
         return True
 
 
